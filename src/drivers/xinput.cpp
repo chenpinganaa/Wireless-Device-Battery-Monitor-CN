@@ -79,7 +79,11 @@ int PollWgi(PollContext& ctx, int& thirdParty) {
         IBatteryReport* report = nullptr;
         if (WgiVendor(vid) && SUCCEEDED(raw->QueryInterface(__uuidof(IGameControllerBatteryInfo), (void**)&info)) && info &&
             SUCCEEDED(info->TryGetBatteryReport(&report)) && report) {
+#ifdef _MSC_VER
+            ABI::Windows::Foundation::IReference<int> *rem = nullptr, *full = nullptr;
+#else
             __FIReference_1_INT32 *rem = nullptr, *full = nullptr;
+#endif
             report->get_RemainingCapacityInMilliwattHours(&rem);
             report->get_FullChargeCapacityInMilliwattHours(&full);
             INT32 r = 0, f = 0;
