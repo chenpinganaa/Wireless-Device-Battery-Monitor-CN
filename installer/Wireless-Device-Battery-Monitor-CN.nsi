@@ -11,7 +11,7 @@ Unicode true
 !define APP_VERSION     "1.1.0"
 !define APP_EXE         "WirelessBattery.exe"
 !define APP_PUBLISHER   "Wireless-Device-Battery-Monitor-CN contributors"
-!define APP_URL         "https://github.com/fuyue521/Wireless-Device-Battery-Monitor-CN"
+!define APP_URL         "https://github.com/chenpinganaa/Wireless-Device-Battery-Monitor-CN"
 !define ROOT            ".."
 
 Name "${APP_NAME}"

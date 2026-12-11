@@ -271,7 +271,7 @@ std::wstring TechSummary(const Candidate* c) {
 // There is no request server behind this build: the GitHub issue form is filled in through the URL and the
 // browser does the rest, so the app needs no token and makes no network call of its own.
 
-const wchar_t kIssuesNew[] = L"https://github.com/fuyue521/Wireless-Device-Battery-Monitor-CN/issues/new";
+const wchar_t kIssuesNew[] = L"https://github.com/chenpinganaa/Wireless-Device-Battery-Monitor-CN/issues/new";
 constexpr size_t kMaxUrlLength = 6000;  // browsers and GitHub both start truncating well past this
 
 struct Request {

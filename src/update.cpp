@@ -15,8 +15,8 @@
 namespace update {
 namespace {
 
-const wchar_t kLatest[] = L"/fuyue521/Wireless-Device-Battery-Monitor-CN/releases/latest";
-const wchar_t kReleasesPage[] = L"https://github.com/fuyue521/Wireless-Device-Battery-Monitor-CN/releases/latest";
+const wchar_t kLatest[] = L"/chenpinganaa/Wireless-Device-Battery-Monitor-CN/releases/latest";
+const wchar_t kReleasesPage[] = L"https://github.com/chenpinganaa/Wireless-Device-Battery-Monitor-CN/releases/latest";
 const wchar_t kUserAgent[] = L"Wireless-Device-Battery-Monitor-CN/update-check";
 
 // 0 = idle, 1 = a check is running. Prevents a second worker from piling up on a slow network.
