@@ -34,6 +34,8 @@ void SetLightTheme(bool light);
 void SetBackground(bool on);
 // Icon above the percentage instead of beside it, when the taskbar is tall enough (kept across Create/Destroy).
 void SetStacked(bool on);
+// Draw each device as an icon + anti-aliased battery ring with centered integer percentage (kept across Create/Destroy).
+void SetRingStyle(bool on);
 // Draw one device at a time instead of one block per device (default, kept across Create/Destroy).
 // With the mouse over the strip, the wheel walks through the devices; the switch is animated.
 void SetSingleDevice(bool on);

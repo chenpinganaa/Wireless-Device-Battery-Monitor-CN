@@ -21,6 +21,7 @@ Move right = نقل لليمين
 Move down = نقل للأسفل
 Hide last known / asleep devices = إخفاء الأجهزة النائمة / آخر قيمة معروفة
 Show on the taskbar (icon + percentage) = إظهار على شريط المهام (أيقونة + نسبة)
+Show on the taskbar (icon + ring) = إظهار على شريط المهام (أيقونة + حلقة)
 Show as tray icons = إظهار كأيقونات في منطقة الإعلامات
 Background behind taskbar text (for transparent taskbars) = خلفية خلف نص شريط المهام (للأشرطة الشفافة)
 Icons above percentages (narrower) = الأيقونات فوق النسب (أضيق)

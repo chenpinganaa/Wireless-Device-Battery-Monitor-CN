@@ -34,7 +34,7 @@ constexpr int LOW_BATTERY = 15;
 constexpr UINT PLACEHOLDER_ID = 1;
 
 enum MenuId : UINT {
-    ID_REFRESH = 100, ID_AUTOSTART, ID_HIDE_LAST_KNOWN, ID_WIDGET_BACKGROUND, ID_EXIT, ID_MODE_WIDGET, ID_MODE_TRAY, ID_REPORT, ID_CHECK_UPDATE,
+    ID_REFRESH = 100, ID_AUTOSTART, ID_HIDE_LAST_KNOWN, ID_WIDGET_BACKGROUND, ID_EXIT, ID_MODE_WIDGET, ID_MODE_WIDGET_RING, ID_MODE_TRAY, ID_REPORT, ID_CHECK_UPDATE,
     ID_BRAND_COLORS, ID_STACKED, ID_SINGLE_DEVICE,
     ID_LANG_AUTO = 400, ID_LANG_ADD, ID_LANG_FIRST,  // "Language": ID_LANG_FIRST + 0..63
     ID_MONITOR_ALL = 300, ID_MONITOR_MAIN, ID_MONITOR_FIRST,  // "Show the widget on": ID_MONITOR_FIRST + 0..31
@@ -54,6 +54,7 @@ HANDLE g_refreshEvt, g_stopEvt, g_worker;
 UINT g_taskbarCreatedMsg;
 bool g_lightTaskbar;
 bool g_wantWidget = true;      // user's choice: taskbar widget (default) or tray icons
+bool g_ringStyle = false;      // taskbar widget draws a battery ring instead of "85%"
 bool g_useWidget = false;      // what is actually shown right now
 bool g_hideLastKnown = false;  // hide (last known) / asleep devices from taskbar and tray
 std::wstring g_widgetMonitor = L"all";  // which taskbars show the widget: "all", "main" or one monitor id
@@ -170,6 +171,8 @@ void SaveBoolSetting(const wchar_t* name, bool on) {
 
 bool LoadWidgetMode() { return LoadBoolSetting(L"TaskbarWidget", true); }
 void SaveWidgetMode(bool on) { SaveBoolSetting(L"TaskbarWidget", on); }
+bool LoadRingMode() { return LoadBoolSetting(L"RingMode", false); }
+void SaveRingMode(bool on) { SaveBoolSetting(L"RingMode", on); }
 bool LoadHideLastKnown() { return LoadBoolSetting(L"HideLastKnownDevices", false); }
 void SaveHideLastKnown(bool on) { SaveBoolSetting(L"HideLastKnownDevices", on); }
 bool LoadWidgetBackground() { return LoadBoolSetting(L"WidgetBackground", false); }
@@ -581,9 +584,14 @@ void Reconcile() {
     }
 }
 
-void SetMode(bool useWidget) {
+void SetMode(bool useWidget, bool ringStyle) {
     g_wantWidget = useWidget;
     SaveWidgetMode(useWidget);
+    if (useWidget) {
+        g_ringStyle = ringStyle;
+        SaveRingMode(ringStyle);
+        widget::SetRingStyle(ringStyle);
+    }
     Reconcile();
 }
 
@@ -699,12 +707,14 @@ void ShowMenu() {
     }
     AppendMenuW(m, MF_STRING | (g_hideLastKnown ? MF_CHECKED : 0), ID_HIDE_LAST_KNOWN, T(L"Hide last known / asleep devices"));
     AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(m, MF_STRING | (g_wantWidget ? MF_CHECKED : 0), ID_MODE_WIDGET, T(L"Show on the taskbar (icon + percentage)"));
-    AppendMenuW(m, MF_STRING | (!g_wantWidget ? MF_CHECKED : 0), ID_MODE_TRAY, T(L"Show as tray icons"));
-    CheckMenuRadioItem(m, ID_MODE_WIDGET, ID_MODE_TRAY, g_wantWidget ? ID_MODE_WIDGET : ID_MODE_TRAY, MF_BYCOMMAND);
+    UINT modeChecked = !g_wantWidget ? ID_MODE_TRAY : (g_ringStyle ? ID_MODE_WIDGET_RING : ID_MODE_WIDGET);
+    AppendMenuW(m, MF_STRING | (modeChecked == ID_MODE_WIDGET ? MF_CHECKED : 0), ID_MODE_WIDGET, T(L"Show on the taskbar (icon + percentage)"));
+    AppendMenuW(m, MF_STRING | (modeChecked == ID_MODE_WIDGET_RING ? MF_CHECKED : 0), ID_MODE_WIDGET_RING, T(L"Show on the taskbar (icon + ring)"));
+    AppendMenuW(m, MF_STRING | (modeChecked == ID_MODE_TRAY ? MF_CHECKED : 0), ID_MODE_TRAY, T(L"Show as tray icons"));
+    CheckMenuRadioItem(m, ID_MODE_WIDGET, ID_MODE_TRAY, modeChecked, MF_BYCOMMAND);
     UINT bgFlags = MF_STRING | (g_widgetBackground ? MF_CHECKED : 0) | (g_wantWidget ? 0 : MF_GRAYED);
     AppendMenuW(m, bgFlags, ID_WIDGET_BACKGROUND, T(L"Background behind taskbar text (for transparent taskbars)"));
-    AppendMenuW(m, MF_STRING | (g_stacked ? MF_CHECKED : 0) | (g_wantWidget ? 0 : MF_GRAYED), ID_STACKED, T(L"Icons above percentages (narrower)"));
+    AppendMenuW(m, MF_STRING | (g_stacked ? MF_CHECKED : 0) | (g_wantWidget && !g_ringStyle ? 0 : MF_GRAYED), ID_STACKED, T(L"Icons above percentages (narrower)"));
     AppendMenuW(m, MF_STRING | (g_singleDevice ? MF_CHECKED : 0) | (g_wantWidget ? 0 : MF_GRAYED), ID_SINGLE_DEVICE,
                 T(L"One device at a time (scroll to switch)"));
     // With more than one monitor: choose which taskbars show the widget (all, main only, or one monitor).
@@ -799,8 +809,9 @@ void ShowMenu() {
         case ID_BRAND_COLORS: SetBrandColors(!g_brandColors); break;
         case ID_STACKED: SetStacked(!g_stacked); break;
         case ID_SINGLE_DEVICE: SetSingleDevice(!g_singleDevice); break;
-        case ID_MODE_WIDGET: SetMode(true); break;
-        case ID_MODE_TRAY: SetMode(false); break;
+        case ID_MODE_WIDGET: SetMode(true, false); break;
+        case ID_MODE_WIDGET_RING: SetMode(true, true); break;
+        case ID_MODE_TRAY: SetMode(false, g_ringStyle); break;
         case ID_REPORT: report::Show(g_inst, g_hwnd); break;
         case ID_CHECK_UPDATE: OnCheckUpdate(); break;
         case ID_EXIT: DestroyWindow(g_hwnd); break;
@@ -1109,6 +1120,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
     g_refreshEvt = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     g_stopEvt = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     g_wantWidget = LoadWidgetMode();
+    g_ringStyle = LoadRingMode();
+    widget::SetRingStyle(g_ringStyle);
     g_hideLastKnown = LoadHideLastKnown();
     g_widgetBackground = LoadWidgetBackground();
     g_brandColors = LoadBrandColors();

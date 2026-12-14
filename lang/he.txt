@@ -21,6 +21,7 @@ Move right = הזז ימינה
 Move down = הזז למטה
 Hide last known / asleep devices = הסתר התקנים במצב שינה או עם ערך אחרון ידוע
 Show on the taskbar (icon + percentage) = הצג בשורת המשימות (סמל + אחוזים)
+Show on the taskbar (icon + ring) = הצג בשורת המשימות (סמל + טבעת)
 Show as tray icons = הצג כסמלים במגש המערכת
 Background behind taskbar text (for transparent taskbars) = רקע מאחורי הטקסט בשורת המשימות (לשורת משימות שקופה)
 Icons above percentages (narrower) = סמלים מעל האחוזים (צר יותר)

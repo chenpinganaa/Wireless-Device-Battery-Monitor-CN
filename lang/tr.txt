@@ -20,6 +20,7 @@ Move right = Sağa taşı
 Move down = Aşağı taşı
 Hide last known / asleep devices = Son bilinen / uykudaki cihazları gizle
 Show on the taskbar (icon + percentage) = Görev çubuğunda göster (simge + yüzde)
+Show on the taskbar (icon + ring) = Görev çubuğunda göster (simge + halka)
 Show as tray icons = Bildirim alanında simge olarak göster
 Background behind taskbar text (for transparent taskbars) = Görev çubuğu yazısının arkasına zemin (saydam görev çubukları için)
 Icons above percentages (narrower) = Simgeler yüzdelerin üstünde (daha dar)

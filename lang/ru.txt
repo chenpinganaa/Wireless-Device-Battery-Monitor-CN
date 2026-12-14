@@ -20,6 +20,7 @@ Move right = Переместить вправо
 Move down = Переместить вниз
 Hide last known / asleep devices = Скрывать спящие устройства / последние известные значения
 Show on the taskbar (icon + percentage) = Показывать на панели задач (значок + процент)
+Show on the taskbar (icon + ring) = Показывать на панели задач (значок + кольцо)
 Show as tray icons = Показывать значками в области уведомлений
 Background behind taskbar text (for transparent taskbars) = Фон под текстом на панели задач (для прозрачных панелей)
 Icons above percentages (narrower) = Значки над процентами (уже)

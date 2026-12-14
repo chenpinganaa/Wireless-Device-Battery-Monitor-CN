@@ -20,6 +20,7 @@ Move right = 右移
 Move down = 下移
 Hide last known / asleep devices = 隐藏已休眠 / 仅剩上次电量的设备
 Show on the taskbar (icon + percentage) = 在任务栏显示（图标 + 百分比）
+Show on the taskbar (icon + ring) = 在任务栏显示（图标 + 圆环）
 Show as tray icons = 以托盘图标显示
 Background behind taskbar text (for transparent taskbars) = 任务栏文字背景（适用于透明任务栏）
 Icons above percentages (narrower) = 图标位于百分比上方（更紧凑）

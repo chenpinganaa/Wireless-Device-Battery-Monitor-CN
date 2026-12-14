@@ -20,6 +20,7 @@ Move right = Mover a la derecha
 Move down = Mover abajo
 Hide last known / asleep devices = Ocultar dispositivos en reposo / último conocido
 Show on the taskbar (icon + percentage) = Mostrar en la barra de tareas (icono + porcentaje)
+Show on the taskbar (icon + ring) = Mostrar en la barra de tareas (icono + anillo)
 Show as tray icons = Mostrar como iconos en la bandeja
 Background behind taskbar text (for transparent taskbars) = Fondo detrás del texto de la barra de tareas (para barras transparentes)
 Icons above percentages (narrower) = Iconos encima de los porcentajes (más estrecho)

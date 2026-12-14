@@ -20,6 +20,7 @@ Move right = Nach rechts
 Move down = Nach unten
 Hide last known / asleep devices = Zuletzt bekannte / schlafende Geräte ausblenden
 Show on the taskbar (icon + percentage) = In der Taskleiste anzeigen (Symbol + Prozent)
+Show on the taskbar (icon + ring) = In der Taskleiste anzeigen (Symbol + Ring)
 Show as tray icons = Als Symbole im Infobereich anzeigen
 Background behind taskbar text (for transparent taskbars) = Hintergrund hinter dem Taskleistentext (für transparente Taskleisten)
 Icons above percentages (narrower) = Symbole über den Prozentwerten (schmaler)

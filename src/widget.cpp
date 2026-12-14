@@ -6,6 +6,7 @@
 #include <uiautomation.h>
 #include <algorithm>
 #include <climits>
+#include <cmath>
 
 namespace {
 
@@ -14,6 +15,7 @@ UINT g_clickMsg;
 bool g_light, g_hover;
 bool g_background;  // opaque rounded plate behind the text, for transparent / restyled taskbars
 bool g_stacked;     // icon above the percentage (menu option, PR #525)
+bool g_ring;        // icon + anti-aliased battery ring with centered integer percentage
 bool g_vertical;    // the primary taskbar is docked left or right: one block per device, stacked (PR #321)
 std::vector<WidgetItem> g_items;
 std::wstring g_tipText;
@@ -459,7 +461,67 @@ struct Piece {
     Mask halo;        // glow drawn behind the glyph (branded devices)
     int haloR = 0, haloAlpha = 0;
     int px = INT_MIN, py = 0;  // fixed top-left position (stacked and vertical layouts); INT_MIN = flow left to right
+    bool isRing = false;
+    int ringSize = 0;
+    int ringPct = -1;
+    Rgb ringTrack{};
+    int ringTrackAlpha = 0;
+    Rgb ringArc{};
 };
+
+void DrawRing(Canvas& cv, int x, int y, int size, float stroke, int pct,
+              Rgb track, int trackAlpha, Rgb arc, const Mask& numMask, Rgb numColor, int alpha) {
+    if (size <= 0 || alpha <= 0) return;
+    const float cx = (size - 1) * 0.5f;
+    const float cy = (size - 1) * 0.5f;
+    const float outerR = size * 0.5f - 1.0f;
+    const float halfW = stroke * 0.5f;
+    const float midR = outerR - halfW;
+    const float kTwoPi = 6.28318530717958647692f;
+    const bool full = pct >= 100;
+    const bool hasArc = pct > 0;
+    const float sweep = (std::clamp(pct, 0, 100) / 100.0f) * kTwoPi;
+    const float ex = midR * std::sin(sweep);
+    const float ey = -midR * std::cos(sweep);
+
+    for (int py = 0; py < size; py++) {
+        const float dy = py - cy;
+        for (int px = 0; px < size; px++) {
+            const float dx = px - cx;
+            const float r = std::sqrt(dx * dx + dy * dy);
+            const float dRing = std::fabs(r - midR) - halfW;
+            const float trackCov = std::clamp(0.5f - dRing, 0.0f, 1.0f);
+            float arcCov = 0.0f;
+            if (hasArc) {
+                if (full) {
+                    arcCov = trackCov;
+                } else {
+                    float theta = std::atan2(dx, -dy);
+                    if (theta < 0.0f) theta += kTwoPi;
+                    float dArc = dRing;
+                    if (theta > sweep) {
+                        const float dStart = std::hypot(dx, dy + midR) - halfW;
+                        const float dEnd = std::hypot(dx - ex, dy - ey) - halfW;
+                        dArc = std::min(dStart, dEnd);
+                    }
+                    arcCov = std::clamp(0.5f - dArc, 0.0f, 1.0f);
+                }
+            }
+            if (trackCov > 0.0f) {
+                const float remTrack = trackCov * (1.0f - arcCov);
+                const int ta = (int)(trackAlpha * alpha * remTrack / 255.0f + 0.5f);
+                if (ta > 0) cv.Blend(x + px, y + py, track, ta);
+            }
+            if (arcCov > 0.0f) {
+                const int aa = (int)(alpha * arcCov + 0.5f);
+                if (aa > 0) cv.Blend(x + px, y + py, arc, aa);
+            }
+        }
+    }
+    const int nx = x + (size - numMask.w) / 2;
+    const int ny = y + (size - numMask.h) / 2;
+    cv.Draw(numMask, nx, ny, numColor, alpha);
+}
 
 // Three arrangements of the same pieces:
 //  * normal: "[icon] 30%  [icon] 93%" in one row (unchanged default)
@@ -474,6 +536,8 @@ std::vector<Piece> LayoutOf(const std::vector<const WidgetItem*>& items, int bar
     HFONT icons = MakeFont(Px(16), FW_NORMAL, L"Segoe Fluent Icons", L"Segoe MDL2 Assets");
     HFONT bolt = MakeFont(Px(11), FW_NORMAL, L"Segoe Fluent Icons", L"Segoe MDL2 Assets");
     HFONT text = MakeFont(Px(13), FW_NORMAL, L"Segoe UI Variable Text", L"Segoe UI", Px(12));
+    HFONT ringNum = MakeFont(Px(9), FW_NORMAL, L"Segoe UI Variable Text", L"Segoe UI", Px(9));
+    HFONT ringNum100 = MakeFont(Px(7), FW_NORMAL, L"Segoe UI Variable Text", L"Segoe UI", Px(7));
     HFONT caption = MakeFont(std::max(8, Px(7)), FW_SEMIBOLD, L"Segoe UI Variable Text", L"Segoe UI");  // never under 8 px
 
     // CN: with one device on the strip the box must not change size when the wheel switches device, so the
@@ -506,15 +570,35 @@ std::vector<Piece> LayoutOf(const std::vector<const WidgetItem*>& items, int bar
             icon.haloAlpha = g_light ? 60 : 140;
         }
         out.push_back(std::move(icon));
-        std::wstring t = !it.text.empty() ? it.text : it.percent >= 0 ? std::to_wstring(it.percent) + L"%" : L"?";
-        Mask labelMask = (single && IsNumberText(t)) ? FixedNumber(t, text, g_light, digitCell, pctCell)
-                                                    : RenderMask(t, text, g_light);
-        Piece label{ std::move(labelMask), tc, a, it.charging ? Px(2) : 0 };
-        if (branded && it.percent >= 0) {
-            label.barPct = it.percent;
-            label.barColor = it.low ? red : accent;
+        if (g_ring) {
+            Piece ring;
+            ring.isRing = true;
+            ring.ringSize = Px(22);
+            ring.ringPct = it.percent;
+            ring.ringTrack = g_light ? Rgb{ 0, 0, 0 } : Rgb{ 255, 255, 255 };
+            ring.ringTrackAlpha = g_light ? 41 : 46;
+            ring.ringArc = it.percent >= 20
+                ? (g_light ? Rgb{ 22, 163, 74 } : Rgb{ 34, 197, 94 })
+                : (it.percent >= 10
+                    ? (g_light ? Rgb{ 234, 88, 12 } : Rgb{ 249, 115, 22 })
+                    : (g_light ? Rgb{ 220, 38, 38 } : Rgb{ 239, 68, 68 }));
+            std::wstring numText = it.percent >= 0 ? std::to_wstring(it.percent) : L"?";
+            ring.m = RenderMask(numText, it.percent >= 100 ? ringNum100 : ringNum, g_light);
+            ring.color = fg;
+            ring.alpha = a;
+            ring.gapAfter = it.charging ? Px(2) : 0;
+            out.push_back(std::move(ring));
+        } else {
+            std::wstring t = !it.text.empty() ? it.text : it.percent >= 0 ? std::to_wstring(it.percent) + L"%" : L"?";
+            Mask labelMask = (single && IsNumberText(t)) ? FixedNumber(t, text, g_light, digitCell, pctCell)
+                                                        : RenderMask(t, text, g_light);
+            Piece label{ std::move(labelMask), tc, a, it.charging ? Px(2) : 0 };
+            if (branded && it.percent >= 0) {
+                label.barPct = it.percent;
+                label.barColor = it.low ? red : accent;
+            }
+            out.push_back(std::move(label));
         }
-        out.push_back(std::move(label));
         if (it.charging) out.push_back({ RenderMask(std::wstring(1, kBolt), bolt, g_light), charge, a, 0 });
         out.back().gapAfter = i + 1 < items.size() ? Px(14) : 0;
         if (!it.label.empty()) {  // tiny caption in the bottom-right corner of the icon
@@ -535,34 +619,38 @@ std::vector<Piece> LayoutOf(const std::vector<const WidgetItem*>& items, int bar
     DeleteObject(icons);
     DeleteObject(bolt);
     DeleteObject(text);
+    DeleteObject(ringNum);
+    DeleteObject(ringNum100);
     DeleteObject(caption);
 
     if (single && slots.size() == 1) {
         const Slot& s = slots.front();
         Piece& ic = out[s.icon];
         Piece& lb = out[s.label];
+        const int lbW = lb.isRing ? lb.ringSize : lb.m.w;
+        const int lbH = lb.isRing ? lb.ringSize : lb.m.h;
         // The trailing empty digit cell already reads as space, so the right edge needs less padding than
         // the left one to look even.
-        const int pad = Px(6), padRight = Px(3), rowGapS = Px(2), barRoomS = Px(5), iconGap = Px(3);
+        const int pad = Px(6), padRight = lb.isRing ? pad : Px(3), rowGapS = Px(2), barRoomS = Px(5), iconGap = Px(3);
         const int iconCell = std::max(std::max(widestIcon, ic.m.w), Px(16));
-        const int textCell = 3 * digitCell + pctCell;             // room for "100%"
-        const int textW = std::max(textCell, lb.m.w);             // "?" and any custom text still fits
+        const int textCell = lb.isRing ? lbW : (3 * digitCell + pctCell);  // room for ring or "100%"
+        const int textW = std::max(textCell, lbW);                          // "?" and any custom text still fits
         // Space for the charging bolt is reserved only while some device is actually charging, so an
         // all-wireless setup keeps the shorter strip and the width still never changes while switching.
         bool anyCharging = false;
         for (const auto& other : g_items) anyCharging = anyCharging || other.charging;
         const int boltCell = anyCharging ? Px(2) + boltRefW : 0;
-        const bool stackedS = g_stacked && barH >= ic.m.h + rowGapS + lb.m.h + barRoomS + Px(6);
+        const bool stackedS = g_stacked && !g_ring && barH >= ic.m.h + rowGapS + lbH + barRoomS + Px(6);
         if (stackedS) {
             const int slotW = std::max(iconCell, textW + boltCell);
-            const int top = (barH - (ic.m.h + rowGapS + lb.m.h + barRoomS)) / 2;
+            const int top = (barH - (ic.m.h + rowGapS + lbH + barRoomS)) / 2;
             ic.px = pad + (slotW - (ic.m.w + boltCell)) / 2;
             ic.py = top;
             if (s.bolt >= 0) {
                 out[s.bolt].px = ic.px + ic.m.w + Px(2);
                 out[s.bolt].py = top + (ic.m.h - out[s.bolt].m.h) / 2;
             }
-            lb.px = pad + (slotW - lb.m.w) / 2;
+            lb.px = pad + (slotW - lbW) / 2;
             lb.py = top + ic.m.h + rowGapS;
             width = slotW + pad * 2;
         } else {
@@ -570,7 +658,7 @@ std::vector<Piece> LayoutOf(const std::vector<const WidgetItem*>& items, int bar
             ic.py = (barH - ic.m.h) / 2;
             const int textX = pad + iconCell + iconGap;
             lb.px = textX;  // digits are left aligned inside their fixed cells, so the gap stays tight
-            lb.py = (barH - lb.m.h) / 2;
+            lb.py = (barH - lbH) / 2;
             if (s.bolt >= 0) {
                 out[s.bolt].px = textX + textW + Px(2);
                 out[s.bolt].py = (barH - out[s.bolt].m.h) / 2;
@@ -586,9 +674,9 @@ std::vector<Piece> LayoutOf(const std::vector<const WidgetItem*>& items, int bar
     int iconH = 0, textH = 0;
     for (const Slot& s : slots) {
         iconH = std::max(iconH, out[s.icon].m.h);
-        textH = std::max(textH, out[s.label].m.h);
+        textH = std::max(textH, out[s.label].isRing ? out[s.label].ringSize : out[s.label].m.h);
     }
-    bool stacked = !g_vertical && g_stacked && !slots.empty() && barH >= iconH + rowGap + textH + barRoom + Px(6);
+    bool stacked = !g_vertical && g_stacked && !g_ring && !slots.empty() && barH >= iconH + rowGap + textH + barRoom + Px(6);
     if (g_vertical && !slots.empty()) {
         // One block per device, centred in the bar's width: icon, then the percentage (and bolt) under it.
         width = barW;
@@ -596,17 +684,19 @@ std::vector<Piece> LayoutOf(const std::vector<const WidgetItem*>& items, int bar
         for (const Slot& s : slots) {
             Piece& ic = out[s.icon];
             Piece& lb = out[s.label];
+            const int lbW = lb.isRing ? lb.ringSize : lb.m.w;
+            const int lbH = lb.isRing ? lb.ringSize : lb.m.h;
             int boltW = s.bolt >= 0 ? Px(2) + out[s.bolt].m.w : 0;
             ic.px = (barW - ic.m.w) / 2;
             ic.py = y;
             y += ic.m.h + rowGap;
-            lb.px = (barW - lb.m.w - boltW) / 2;
+            lb.px = (barW - lbW - boltW) / 2;
             lb.py = y;
             if (s.bolt >= 0) {
-                out[s.bolt].px = lb.px + lb.m.w + Px(2);
-                out[s.bolt].py = y + (lb.m.h - out[s.bolt].m.h) / 2;
+                out[s.bolt].px = lb.px + lbW + Px(2);
+                out[s.bolt].py = y + (lbH - out[s.bolt].m.h) / 2;
             }
-            y += lb.m.h + (lb.barPct >= 0 ? barRoom : 0) + Px(8);
+            y += lbH + (lb.barPct >= 0 ? barRoom : 0) + Px(8);
         }
         height = y;
         return out;
@@ -635,7 +725,7 @@ std::vector<Piece> LayoutOf(const std::vector<const WidgetItem*>& items, int bar
     }
     width = Px(8) * 2;
     for (auto& p : out)
-        if (p.anchor < 0) width += p.m.w + p.gapAfter;
+        if (p.anchor < 0) width += (p.isRing ? p.ringSize : p.m.w) + p.gapAfter;
     return out;
 }
 
@@ -762,23 +852,25 @@ void PaintStrip(HWND wnd, HWND taskbar, bool hover, SIZE& size) {
         for (size_t i = 0; i < pieces.size(); i++) {
             const Piece& p = pieces[i];
             const int a = p.alpha * am / 255;
+            const int pw = p.isRing ? p.ringSize : p.m.w;
+            const int ph = p.isRing ? p.ringSize : p.m.h;
             if (p.anchor < 0) {
                 bool fixed = p.px != INT_MIN;  // stacked / vertical layout: Layout() placed it
                 xs[i] = (fixed ? p.px : x) + (fixed ? shot.dx : 0);
-                ys[i] = fixed ? p.py : (H - p.m.h) / 2;
+                ys[i] = fixed ? p.py : (H - ph) / 2;
                 if (p.haloR) cv.Draw(p.halo, xs[i] - p.haloR, ys[i] - p.haloR, p.color, p.haloAlpha * a / 255);
                 if (p.barPct >= 0) {
                     // The bar spans the text's width, like Synapse's battery bar; in the row layout text and bar
                     // are centred together.
                     int bh = std::max(2, Px(2)), gap = Px(3);
-                    if (!fixed) ys[i] = (H - (p.m.h + gap + bh)) / 2;
-                    int by = ys[i] + p.m.h + gap;
-                    int fill = std::max(p.barPct > 0 ? 1 : 0, (p.barPct * p.m.w + 50) / 100);
+                    if (!fixed) ys[i] = (H - (ph + gap + bh)) / 2;
+                    int by = ys[i] + ph + gap;
+                    int fill = std::max(p.barPct > 0 ? 1 : 0, (p.barPct * pw + 50) / 100);
                     for (int yy = by; yy < by + bh; yy++)
-                        for (int xx = 0; xx < p.m.w; xx++)
+                        for (int xx = 0; xx < pw; xx++)
                             cv.Blend(xs[i] + xx, yy, xx < fill ? p.barColor : track, xx < fill ? a : 45 * a / 255);
                 }
-                if (!fixed) x += p.m.w + p.gapAfter;
+                if (!fixed) x += pw + p.gapAfter;
             } else {  // caption: one-pixel outline in the taskbar's colour so it reads over the icon's lines
                 xs[i] = xs[p.anchor] + p.bx;
                 ys[i] = ys[p.anchor] + p.by;
@@ -786,7 +878,12 @@ void PaintStrip(HWND wnd, HWND taskbar, bool hover, SIZE& size) {
                     for (int ox = -1; ox <= 1; ox++)
                         if (ox || oy) cv.Draw(p.m, xs[i] + ox, ys[i] + oy, barColor, a);
             }
-            cv.Draw(p.m, xs[i], ys[i], p.color, a);
+            if (p.isRing) {
+                DrawRing(cv, xs[i], ys[i], p.ringSize, 3.4f * (float)Dpi() / 96.0f,
+                         p.ringPct, p.ringTrack, p.ringTrackAlpha, p.ringArc, p.m, p.color, a);
+            } else {
+                cv.Draw(p.m, xs[i], ys[i], p.color, a);
+            }
         }
     }
 
@@ -1226,6 +1323,12 @@ void SetBackground(bool on) {
 
 void SetStacked(bool on) {
     g_stacked = on;
+    PaintAll();
+    if (g_wnd) Reposition();
+}
+
+void SetRingStyle(bool on) {
+    g_ring = on;
     PaintAll();
     if (g_wnd) Reposition();
 }
